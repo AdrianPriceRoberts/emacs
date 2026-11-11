@@ -6,3 +6,17 @@ tramp
 \#*\#
 local.el
 sync-conflict-archive/
+
+# Derived from the notes folder (private)
+vulpea.db
+org-roam.db
+.org-id-locations
+bookmarks
+backups/
+projectile-*.eld
+
+# Other per-machine Emacs state
+projects.eld
+eshell/
+transient/
+var/
