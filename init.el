@@ -67,9 +67,9 @@
 
 ;; Disable line numbers in some modes
 (dolist (mode '(org-mode-hook
-		term-mode-hook
-		eshell-mode-hook
-		shell-mode-hook))
+  	      term-mode-hook
+  	      eshell-mode-hook
+  	      shell-mode-hook))
 
   (add-hook mode (lambda () (display-line-numbers-mode 0))))
 
@@ -902,7 +902,7 @@ by hand, edit the original yourself and then choose to keep it."
     (ivy-mode 1))
 
 
-  
+
 (use-package ivy-rich
   :init
   (ivy-rich-mode 1))
@@ -915,6 +915,16 @@ by hand, edit the original yourself and then choose to keep it."
 	 ("C-r" . 'counsel-minibuffer-history))
   :config
   (setq ivy-initial-inputs-alist nil)) ;; Don't start searches with ^
+
+(defun my/search-notes ()
+  "Search the text of every note in `org-directory'."
+  (interactive)
+  (counsel-rg nil org-directory "-g *.org -g !*.sync-conflict-*" "Search notes: "))
+
+(with-eval-after-load 'ivy
+  (add-to-list 'ivy-re-builders-alist '(counsel-rg . ivy--regex-ignore-order)))
+
+(global-set-key (kbd "C-c s") #'my/search-notes)
 
 (use-package helpful
   :ensure t

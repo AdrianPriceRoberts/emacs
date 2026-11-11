@@ -82,6 +82,7 @@ setup's commands, and =C-v= scrolls down a page.
 |-----------+------------------------------------------------------------|
 | =C-c j=   | go to today's journal (it also opens when Emacs starts)    |
 | =C-c f=   | find a note by title and open it                           |
+| =C-c s=   | search the text of all notes (words in any order, =!word= to exclude) |
 | =C-c c=   | create a new note: =n= note, =l= lab notebook entry, =e= experiment |
 | =C-c i=   | insert a link to another note (or create it)               |
 | =C-c t=   | insert the current date and time                           |

@@ -1167,6 +1167,28 @@ by hand, edit the original yourself and then choose to keep it."
   (setq ivy-initial-inputs-alist nil)) ;; Don't start searches with ^
 
 #+end_src
+* Search notes
+
+~C-c s~ searches the full text of every note in ~org-directory~, using
+counsel's ripgrep front end so it behaves like the rest of ivy.  Words
+can be typed in any order and each must appear somewhere on the line
+(=yeast protein= finds "protein levels in yeast"); =!word= excludes
+lines containing it.  Only =.org= files are searched, skipping Syncthing
+conflict copies; =.stversions= is hidden, so ripgrep skips it already.
+
+#+begin_src emacs-lisp
+(defun my/search-notes ()
+  "Search the text of every note in `org-directory'."
+  (interactive)
+  (counsel-rg nil org-directory "-g *.org -g !*.sync-conflict-*" "Search notes: "))
+
+(with-eval-after-load 'ivy
+  (add-to-list 'ivy-re-builders-alist '(counsel-rg . ivy--regex-ignore-order)))
+
+(global-set-key (kbd "C-c s") #'my/search-notes)
+#+end_src
+
+
 * Helpful
 #+begin_src emacs-lisp
 
