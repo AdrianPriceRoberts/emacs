@@ -39,7 +39,7 @@
 (defvar my/org-dir "~/org/"
   "Notes folder; should be the folder Syncthing syncs.")
 (defvar my/zotero-pdf-dir nil
-  "Folder of Zotero PDFs, or nil for zotero-pdfs/ in the uWaterloo OneDrive.")
+  "ZotMoov's PDF folder, or nil for Zotero/Zotmoov/ in the uWaterloo OneDrive.")
 
 (let ((local (expand-file-name "local.el" user-emacs-directory))
       (example (expand-file-name "local.el.example" user-emacs-directory)))
@@ -184,7 +184,7 @@
 (general-define-key
  :prefix "C-c"
   "c" 'org-capture
-  "j" 'vulpea-journal
+  "j" 'my/journal
   "f" 'vulpea-find
   "i" 'vulpea-insert
   "t" 'my-org-insert-current-datetime
@@ -1190,14 +1190,62 @@ by hand, edit the original yourself and then choose to keep it."
                "powershell.exe -NoProfile -Command \"[Environment]::GetEnvironmentVariable('OneDriveCommercial')\""))))
     (unless (string-empty-p raw) (ap/wslpath raw))))
 
+(defvar my/zotmoov-dir
+  (or my/zotero-pdf-dir
+      (when-let ((root (ap/onedrive-root)))
+        (expand-file-name "Zotero/Zotmoov/" root)))
+  "This machine's ZotMoov PDF folder, or nil if it couldn't be found.")
+
+(defun my/citar--localize-path (path)
+  "Turn a Windows PATH from Zotero's .bib into one Emacs can open.
+A file under ZotMoov's folder becomes relative to that folder, so it
+is found in `citar-library-paths' on any machine; another drive path
+X:\\... becomes /mnt/x/...."
+  (let ((p (replace-regexp-in-string "\\\\" "/" path))
+        (case-fold-search t))
+    (cond ((string-match "/Zotmoov/\\(.+\\)\\'" p) (match-string 1 p))
+          ((string-match "\\`\\([a-z]\\):/\\(.*\\)\\'" p)
+           (format "/mnt/%s/%s" (downcase (match-string 1 p)) (match-string 2 p)))
+          (t path))))
+
+(defun my/citar-file-parser (file-field)
+  "Split Zotero's FILE-FIELD and localize each path for WSL."
+  (delete-dups (mapcar #'my/citar--localize-path
+                       (citar-file--parser-default file-field))))
+
+(defun my/bib-clean (s)
+  "S without BibTeX braces and with whitespace collapsed; \"\" for nil."
+  (if s
+      (string-trim (replace-regexp-in-string
+                    "[ \t\n]+" " " (replace-regexp-in-string "[{}]" "" s)))
+    ""))
+
+(defun my/bib-short-authors (s)
+  "Short form of BibTeX author list S: Smith, Smith & Lee, Smith et al."
+  (let ((names (mapcar (lambda (name)
+                         (let ((name (string-trim name)))
+                           (if (string-match "\\`\\([^,]+\\)," name)
+                               (match-string 1 name)
+                             (car (last (split-string name))))))
+                       (split-string (my/bib-clean s) "\\s-+and\\s-+" t))))
+    (pcase (length names)
+      (0 "")
+      (1 (car names))
+      (2 (format "%s & %s" (car names) (cadr names)))
+      (_ (format "%s et al." (car names))))))
+
+(defun my/bib-year (entry)
+  "Four-digit year of citar ENTRY (or KEY), from its year or date field."
+  (let ((y (my/bib-clean (or (citar-get-value "year" entry)
+                             (citar-get-value "date" entry)))))
+    (substring y 0 (min 4 (length y)))))
+
 (use-package citar
   :custom
   (citar-bibliography (list my/biblio-file))
   (org-cite-global-bibliography (list my/biblio-file))
-  (citar-library-paths (let ((dir (or my/zotero-pdf-dir
-                                      (when-let ((root (ap/onedrive-root)))
-                                        (expand-file-name "zotero-pdfs/" root)))))
-                         (and dir (list dir))))
+  (citar-library-paths (and my/zotmoov-dir (list my/zotmoov-dir)))
+  (citar-file-parser-functions '(my/citar-file-parser))
   (citar-notes-paths (list my/reference-notes-dir))
   (org-cite-insert-processor 'citar)
   (org-cite-follow-processor 'citar)
@@ -1212,12 +1260,12 @@ by hand, edit the original yourself and then choose to keep it."
   ;; CREATED, and a tag, matching how every other Vulpea note is built
   ;; (see `my/vulpea-capture-target' above).
   (defun my/citar-format-reference-note (key entry)
-    "Format a freshly created, empty reference-note buffer for citekey KEY."
-    (let ((title (or (citar-get-value "title" entry) key))
-          (author (or (citar-get-value "author" entry)
-                      (citar-get-value "editor" entry) ""))
-          (year (or (citar-get-value "year" entry)
-                    (citar-get-value "date" entry) "")))
+    "Format a freshly created, empty reference-note buffer for citekey KEY.
+Saves it at once, so Vulpea indexes it and C-c s finds it straight away."
+    (let ((title (my/bib-clean (or (citar-get-value "title" entry) key)))
+          (author (my/bib-short-authors (or (citar-get-value "author" entry)
+                                            (citar-get-value "editor" entry))))
+          (year (my/bib-year entry)))
       (insert (format "#+title: %s (%s) %s\n" author year title))
       ;; `org-set-tags' needs a heading; file-level tags go via the
       ;; #+filetags keyword instead (same convention Vulpea/org-roam
@@ -1228,8 +1276,83 @@ by hand, edit the original yourself and then choose to keep it."
       (org-set-property "CITEKEY" key)
       (org-set-property "ALIASES" "")
       (goto-char (point-max))
-      (insert "\n* Notes\n")))
+      (insert "\n* Notes\n"))
+    ;; citar leaves the new note unsaved; until it's on disk, Vulpea
+    ;; (C-c f, C-c i) and the text search (C-c s) can't see it.
+    (save-buffer)
+    (vulpea-db-sync-update-file (buffer-file-name)))
   (setq citar-note-format-function #'my/citar-format-reference-note))
+
+(use-package pdf-tools
+  :config
+  (pdf-tools-install :no-query)
+  (setq-default pdf-view-display-size 'fit-width)
+  ;; Scroll through pages continuously, so you can sit between two
+  ;; pages instead of jumping from the bottom of one to the top of the
+  ;; next.  (It still tells org-noter which page you're on.)
+  (add-hook 'pdf-view-mode-hook #'pdf-view-roll-minor-mode))
+
+(defvar my/read-paper--window-config nil
+  "Window layout from before `my/read-paper', put back when reading ends.")
+
+(defun my/read-paper--restore-windows (&rest _)
+  "Put back the windows as they were before the paper was opened."
+  (when (window-configuration-p my/read-paper--window-config)
+    (set-window-configuration my/read-paper--window-config))
+  (setq my/read-paper--window-config nil))
+
+(defun my/reading-sessions-here ()
+  "The org-noter sessions open in the selected frame."
+  (and (boundp 'org-noter--sessions)
+       (seq-filter (lambda (s) (eq (org-noter--session-frame s) (selected-frame)))
+                   org-noter--sessions)))
+
+(defun my/stop-reading ()
+  "Close the paper being read in this frame and restore the windows."
+  (interactive)
+  (mapc #'org-noter-kill-session (my/reading-sessions-here)))
+
+(use-package org-noter
+  :custom
+  (org-noter-notes-search-path (list my/reference-notes-dir))
+  (org-noter-always-create-frame nil)
+  (org-noter-auto-save-last-location t)
+  :config
+  ;; Ending a session (q in the PDF) deletes every other window;
+  ;; undo that by going back to the layout from before reading.
+  (advice-add 'org-noter-kill-session :after #'my/read-paper--restore-windows))
+
+(defun my/journal ()
+  "Go to today's journal, first closing any paper being read here."
+  (interactive)
+  (my/stop-reading)
+  (vulpea-journal))
+
+(defun my/read-paper (key)
+  "Read paper KEY: its PDF on the left, your note on it on the right.
+In a reference note, reads that note's paper; otherwise asks which."
+  (interactive
+   (list (or (and (derived-mode-p 'org-mode)
+                  (org-entry-get nil "CITEKEY" t))
+             (citar-select-ref))))
+  (let ((pdf (seq-find (lambda (f) (string-suffix-p ".pdf" f t))
+                       (gethash key (citar-get-files key))))
+        (note (car (gethash key (citar-get-notes key)))))
+    (unless pdf
+      (user-error "No PDF for %s; is it attached in Zotero?" key))
+    (unless (my/reading-sessions-here)
+      (setq my/read-paper--window-config (current-window-configuration)))
+    (if note (find-file note) (citar-create-note key))
+    (widen)
+    (goto-char (point-min))
+    (unless (re-search-forward "^\\* Notes[ \t]*$" nil t)
+      (goto-char (point-max))
+      (insert (if (bolp) "" "\n") "\n* Notes\n"))
+    (org-back-to-heading t)
+    (unless (equal (org-entry-get nil "NOTER_DOCUMENT") pdf)
+      (org-entry-put nil "NOTER_DOCUMENT" pdf))
+    (when (buffer-modified-p) (save-buffer))
+    (org-noter)))
 
 (use-package auctex)
 
@@ -1250,31 +1373,34 @@ by hand, edit the original yourself and then choose to keep it."
               (mapcar
                (lambda (key)
                  (let* ((entry (citar-get-entry key))
-                        (year (or (citar-get-value "year" entry)
-                                  (citar-get-value "date" entry) ""))
-                        (author (or (citar-get-value "author" entry)
-                                    (citar-get-value "editor" entry) ""))
-                        (title (or (citar-get-value "title" entry) ""))
-                        (tags (or (citar-get-value "keywords" entry) ""))
+                        (year (my/bib-year entry))
+                        (author (my/bib-short-authors
+                                 (or (citar-get-value "author" entry)
+                                     (citar-get-value "editor" entry))))
+                        (title (my/bib-clean (citar-get-value "title" entry)))
+                        (tags (my/bib-clean (citar-get-value "keywords" entry)))
                         (has-note (and has-notes (funcall has-notes key)))
                         (has-file (and has-files (funcall has-files key))))
                    (list key
                          (vector (propertize year 'face 'font-lock-comment-face)
                                  (propertize author 'face 'font-lock-keyword-face)
-                                 title
-                                 (propertize tags 'face 'font-lock-string-face)
                                  (if has-note (propertize "Y" 'face 'success) "")
-                                 (if has-file (propertize "Y" 'face 'success) "")))))
+                                 (if has-file (propertize "Y" 'face 'success) "")
+                                 (propertize tags 'face 'font-lock-string-face)
+                                 title))))
                (hash-table-keys (citar-get-entries)))))))
 
 (define-derived-mode bibliography-list-mode tabulated-list-mode "Bibliography"
   "Major mode listing all bibliography entries."
-  (setq tabulated-list-format [("Year" 6 t) ("Author" 25 t) ("Title" 0 t)
-                                ("Tags" 20 t) ("Note" 5 t) ("PDF" 5 t)])
+  ;; Title goes last: tabulated-list cuts every other column to its
+  ;; width, and only the last one may use width 0 to fill the line.
+  (setq tabulated-list-format [("Year" 6 t) ("Author" 22 t) ("Note" 4 t)
+                                ("PDF" 4 t) ("Tags" 18 t) ("Title" 0 t)])
   (setq tabulated-list-sort-key (cons "Year" t)) ; most recent first
   (setq tabulated-list-entries #'my/bibliography--all-rows)
   (tabulated-list-init-header)
-  (setq my/browser-eldoc-hint "s:sort  /:filter  c:clear  g:refresh  RET:note  o:pdf")
+  (setq my/browser-eldoc-hint
+        "r:read  RET:note  o:pdf  z:zotero  s:sort  /:filter  c:clear  g:refresh")
   (setq my/browser-refresh-function #'my/bibliography--invalidate-cache)
   (my/browser-mode 1))
 
@@ -1290,8 +1416,24 @@ by hand, edit the original yourself and then choose to keep it."
   (when-let ((key (tabulated-list-get-id)))
     (citar-open-files (list key))))
 
+(defun bibliography-list-read ()
+  "Read the paper at point: PDF and note side by side."
+  (interactive)
+  (when-let ((key (tabulated-list-get-id)))
+    (my/read-paper key)))
+
+(defun bibliography-list-show-in-zotero ()
+  "Select the entry at point in Zotero (on Windows)."
+  (interactive)
+  (when-let ((key (tabulated-list-get-id)))
+    (call-process "powershell.exe" nil 0 nil "-NoProfile" "-Command"
+                  (format "Start-Process 'zotero://select/items/@%s'"
+                          (replace-regexp-in-string "'" "''" key)))))
+
 (define-key bibliography-list-mode-map (kbd "RET") #'bibliography-list-visit)
 (define-key bibliography-list-mode-map (kbd "o") #'bibliography-list-open-file)
+(define-key bibliography-list-mode-map (kbd "r") #'bibliography-list-read)
+(define-key bibliography-list-mode-map (kbd "z") #'bibliography-list-show-in-zotero)
 
 (defun my/bibliography-list ()
   (interactive)
@@ -1305,4 +1447,5 @@ by hand, edit the original yourself and then choose to keep it."
  :prefix "C-c"
  "b" 'citar-insert-citation
  "n" 'citar-open-notes
- "r" 'my/bibliography-list)
+ "r" 'my/bibliography-list
+ "o" 'my/read-paper)

@@ -113,12 +113,27 @@ Headings are lines starting with =*= (=**= for a sub-heading, and so on).
 | =C-c b= | insert a citation from the Zotero library      |
 | =C-c n= | open your notes on a paper                     |
 | =C-c r= | browse the whole bibliography                  |
+| =C-c o= | read a paper: PDF left, your notes right       |
+
+While reading a paper, in the PDF:
+
+| Key   | Does                                             |
+|-------+--------------------------------------------------|
+| =i=   | add a note about the page you're on              |
+| =M-i= | add a note quoting the selected text             |
+| =q=   | stop reading and close the PDF                   |
+
+Your notes scroll along as you move through the PDF.  Inside a paper's
+note, =C-c o= opens that paper without asking which.  =C-c j= also stops
+reading, so you're back to your journal without the PDF on the side.
 
 * Lists (lab notebook and bibliography)
 | Key   | Does                                             |
 |-------+--------------------------------------------------|
 | =RET= | open the entry under the cursor                  |
 | =o=   | open the paper's PDF (bibliography only)          |
+| =r=   | read the paper, PDF and notes (bibliography only) |
+| =z=   | show the paper in Zotero (bibliography only)      |
 | =s=   | sort by a column (again to reverse)              |
 | =/=   | filter by a column; comma-separate words to match any of them |
 | =c=   | clear the filters                                |

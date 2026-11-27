@@ -22,9 +22,9 @@
 ;; config.env, so Syncthing syncs it to your other computers.
 (setq my/org-dir "~/org/")
 
-;; Folder holding Zotero's PDFs.  nil means zotero-pdfs/ in the uWaterloo
-;; OneDrive (found through Windows).  Example of a fixed path:
-;; (setq my/zotero-pdf-dir "/mnt/c/Users/YOU/Zotero/storage/")
+;; Folder ZotMoov moves Zotero's PDFs into.  nil means Zotero/Zotmoov/ in
+;; the uWaterloo OneDrive (found through Windows).  Example of a fixed path:
+;; (setq my/zotero-pdf-dir "/mnt/c/Users/YOU/OneDrive - University of Waterloo/Zotero/Zotmoov/")
 (setq my/zotero-pdf-dir nil)
 
 ;; To change something that is set later in init.el, run it once Emacs has
